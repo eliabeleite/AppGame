@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path'), http = require('http');
 const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, 'img', 'criaturas');
 // Estes têm o PNG renderizado do GLB do Tripo (modelos/*.glb); só regere se pedir pelo nome.
-const FEITOS_NO_TRIPO = ['tralalero', 'tung'];
+const FEITOS_NO_TRIPO = ['ballerina', 'chimpanzini', 'tralalero', 'tung'];
 const only = process.argv[2] ? process.argv[2].split(',') : null;
 const types = { '.html': 'text/html', '.js': 'text/javascript' };
 const server = http.createServer((q, r) => {
