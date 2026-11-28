@@ -5,6 +5,7 @@ Jogo de letras e sons para crianças de 4 anos: a narradora pede uma letra ("Cad
 - Começa pelas vogais e libera 2 letras novas quando a criança vai bem; repete mais as letras que ela erra.
 - Área dos pais (engrenagem, pergunta de multiplicação): modo de letras, adicionar criaturas com imagens do próprio aparelho, apagar progresso.
 - Criaturas em 3D: modeladas em `tools/modelos.js` (Three.js) e renderizadas em `img/criaturas/` com `npm install && npm run render3d` (requer Playwright).
+- Modelos do Tripo Studio: `modelos/<id>.glb` (tabela `GLB` em `index.html`) substitui o modelo montado no visualizador 3D; se não carregar, volta ao modelo de `tools/modelos.js`. O PNG dessas criaturas é renderizado do GLB e o `render3d` não o sobrescreve (lista `FEITOS_NO_TRIPO`). Para hospedagens que não servem `.glb`: `node tools/glb2json.cjs modelos/x.glb x.gltf.json`. Hoje: Tralalero.
 - Falas: `python ../scripts/gen-audio.py` dentro desta pasta (Fish Audio; veja o script).
 
 **Uso privado.** As 10 primeiras criaturas (Tung Tung Tung Sahur, Tralalero Tralala etc.) são fan art de memes de terceiros, feitas só para a família. Antes de publicar ou vender, remova-as (`privado: true` em `index.html` e `tools/modelos.js`) e apague as imagens correspondentes.

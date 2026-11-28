@@ -3,6 +3,8 @@
 // Requer: npm install  e  Playwright com Chromium disponível.
 const fs = require('fs'), path = require('path'), http = require('http');
 const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, 'img', 'criaturas');
+// Estes têm o PNG renderizado do GLB do Tripo (modelos/*.glb); só regere se pedir pelo nome.
+const FEITOS_NO_TRIPO = ['tralalero'];
 const only = process.argv[2] ? process.argv[2].split(',') : null;
 const types = { '.html': 'text/html', '.js': 'text/javascript' };
 const server = http.createServer((q, r) => {
@@ -14,7 +16,7 @@ const server = http.createServer((q, r) => {
   const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
   await p.goto('http://localhost:8790/tools/render3d.html'); await p.waitForFunction(() => window.ready, null, { timeout: 30000 });
   fs.mkdirSync(OUT, { recursive: true });
-  const ids = (await p.evaluate(() => LISTA.map(c => c.id))).filter(id => !only || only.includes(id));
+  const ids = (await p.evaluate(() => LISTA.map(c => c.id))).filter(id => only ? only.includes(id) : !FEITOS_NO_TRIPO.includes(id));
   for (const id of ids) {
     const url = await p.evaluate(id => renderOne(id), id);
     fs.writeFileSync(path.join(OUT, id + '.png'), Buffer.from(url.split(',')[1], 'base64'));

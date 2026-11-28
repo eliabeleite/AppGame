@@ -771,16 +771,41 @@ hydrate(); syncSound(); goHome();
 </script>
 <script type="module">
 // Visualizador 3D em tempo real (Three.js). Carregado só quando o card é aberto.
-let mods = null, st = null;
+let mods = null, st = null, seq = 0;
 async function load() {
   if (mods) return mods;
   const [THREE, env, M] = await Promise.all([import('three'), import('three/addons/environments/RoomEnvironment.js'), import('./tools/modelos.js')]);
   return (mods = { THREE, RoomEnvironment: env.RoomEnvironment, M });
 }
+// Modelos esculpidos no Tripo (GLB com compressão meshopt). Se falhar, usa o modelo montado em modelos.js.
+const GLB = { tralalero: { url: './modelos/tralalero.glb', rotY: -Math.PI / 2, yaw: -.85 } };
+const glbCache = {};
+async function loadGLB(THREE, id) {
+  const g = GLB[id]; if (!g) return null;
+  if (!glbCache[id]) glbCache[id] = (async () => {
+    const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+    const L = new GLTFLoader(); L.setMeshoptDecoder(MeshoptDecoder);
+    return (await L.loadAsync(g.url)).scene;
+  })().catch(e => { delete glbCache[id]; throw e; });
+  const src = await glbCache[id];
+  // mesmo tamanho do modelo montado, para manter câmera, sombra e pulo iguais
+  const ref = new THREE.Box3().setFromObject(mods.M.build(id)).getSize(new THREE.Vector3());
+  const inner = src.clone(true); inner.rotation.y = g.rotY || 0;
+  const wrap = new THREE.Group(); wrap.add(inner);
+  const sz = new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
+  wrap.scale.setScalar(Math.max(ref.x, ref.y, ref.z) / Math.max(sz.x, sz.y, sz.z));
+  wrap.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material = o.material.clone(); if (o.material.map) o.material.map = o.material.map.clone(); } });
+  wrap.userData.yaw = g.yaw;
+  return wrap;
+}
 window.OVO3D = {
   async open(id, canvas, stage, cb) {
+    const my = ++seq;
     const { THREE, RoomEnvironment, M } = await load();
-    this.close();
+    let model = null;
+    try { model = await loadGLB(THREE, id); } catch (e) { model = null; }
+    if (my !== seq) return; // fechado ou reaberto enquanto carregava
+    this.close(); seq = my;
     const W = stage.clientWidth, H = stage.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
@@ -794,13 +819,13 @@ window.OVO3D = {
     Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: .1, far: 20 }); scene.add(key);
     const rim = new THREE.DirectionalLight(0xbfe4ff, 1.2); rim.position.set(4, 3, -4); scene.add(rim);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.ShadowMaterial({ opacity: .2 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-    const model = M.build(id); M.addOutline(model);
+    if (!model) { model = M.build(id); M.addOutline(model); }
     const box = new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3());
     model.position.set(-c.x, -box.min.y, -c.z);
     const spin = new THREE.Group(); spin.add(model); const hop = new THREE.Group(); hop.add(spin); scene.add(hop);
     const sph = new THREE.Box3().setFromObject(hop).getBoundingSphere(new THREE.Sphere());
     const cam = new THREE.PerspectiveCamera(30, W / H, .1, 100);
-    let yaw = id === 'tralalero' || id === 'bombardiro' || id === 'gusini' ? .55 : -.3, pitch = .25, zoom = 1, vy = 0, jump = 0;
+    let yaw = model.userData.yaw ?? (id === 'tralalero' || id === 'bombardiro' || id === 'gusini' ? .55 : -.3), pitch = .25, zoom = 1, vy = 0, jump = 0;
     const fit = () => { const d = sph.radius / Math.sin(THREE.MathUtils.degToRad(15)) * 1.05 * zoom * Math.max(1, (H / W) * .9); cam.position.set(sph.center.x, sph.center.y + Math.sin(pitch) * d, sph.center.z + Math.cos(pitch) * d); cam.lookAt(sph.center); };
     // arrastar gira (com inércia), pinçar aproxima, toque faz pular
     const pts = new Map(); let downAt = 0, moved = 0, pinch0 = 0, zoom0 = 1;
@@ -836,6 +861,7 @@ window.OVO3D = {
     st = me; me.off = () => { stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('wheel', onWheel); };
   },
   close() {
+    seq++;
     if (!st) return; st.closed = true; cancelAnimationFrame(st.raf); st.off();
     st.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); }); } });
     st.pm.dispose(); st.renderer.dispose(); st = null;
