@@ -806,27 +806,41 @@ function speakText(t, cancel, voiceId) {
   } catch (e) {}
 }
 const Voice = {
-  bufs: {}, loading: false, srcs: [], endAt: 0, lastChick: 0, tts: 'speechSynthesis' in window || !!nativeTTS(), v: null,
+  bufs: {}, req: {}, loading: false, srcs: [], endAt: 0, lastChick: 0, tts: 'speechSynthesis' in window || !!nativeTTS(), v: null,
+  gen: 0, pend: 0, chain: Promise.resolve(),
+  // baixa (uma vez) e decodifica a fala gravada; null se não existir ou falhar
+  get(k) {
+    if (this.bufs[k]) return Promise.resolve(this.bufs[k]);
+    if (!Snd.ctx) return Promise.resolve(null);
+    if (!this.req[k]) this.req[k] = fetch('audio/' + k + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+      .then(b => new Promise((ok, no) => Snd.ctx.decodeAudioData(b, ok, no)))
+      .then(buf => (this.bufs[k] = buf)).catch(() => { delete this.req[k]; return null; });
+    return this.req[k];
+  },
+  // pré-carrega tudo em segundo plano; a fala pedida na hora tem prioridade (get direto em say)
   load() {
     if (this.loading || !Snd.ctx) return; this.loading = true;
     const keys = Object.keys(LINES); let i = 0;
-    const next = () => {
-      if (i >= keys.length) return;
-      const k = keys[i++];
-      fetch('audio/' + k + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
-        .then(b => new Promise((ok, no) => Snd.ctx.decodeAudioData(b, ok, no)))
-        .then(buf => { this.bufs[k] = buf; }).catch(() => {}).finally(next);
-    };
-    for (let n = 0; n < 6; n++) next();
+    const next = () => { if (i >= keys.length) return; this.get(keys[i++]).finally(next); };
+    for (let n = 0; n < 4; n++) next();
   },
   pickTTS() { try { const vs = speechSynthesis.getVoices().filter(v => /^pt/i.test(v.lang)).sort((a, b) => rankVoice(b) - rankVoice(a)); this.v = vs[0] || null; } catch (e) {} },
   say(k, o = {}) {
     if (!Save.d.sound || !LINES[k]) return;
-    const c = Snd.ctx, buf = this.bufs[k];
-    if (!c || !buf) { this.fallback(LINES[k], o.queue); return; }
     if (!o.queue) this.stop();
+    if (this.bufs[k] && !this.pend) { this.play(this.bufs[k], o.queue); return; }
+    // ainda não baixou: espera até 3 s pela voz gravada antes de usar a voz do aparelho
+    const gen = this.gen; this.pend++;
+    const late = new Promise(r => setTimeout(() => r(null), 3000));
+    this.chain = this.chain.then(() => Promise.race([this.get(k), late])).then(buf => {
+      if (gen !== this.gen) return;
+      if (buf) this.play(buf, true); else this.fallback(LINES[k], true);
+    }).finally(() => { if (gen === this.gen) this.pend--; });
+  },
+  play(buf, queue) {
+    const c = Snd.ctx; if (!c) return;
     const now = c.currentTime;
-    const at = o.queue ? Math.max(now, this.endAt) : now;
+    const at = queue ? Math.max(now, this.endAt) : now;
     if (at - now > 2.2) return;
     const s = c.createBufferSource(); s.buffer = buf;
     s.connect(Snd.vox); s.start(at);
@@ -855,11 +869,16 @@ const Voice = {
   name(prefix, suffix) {
     const nm = (Save.d.kidSay || Save.d.kid || '').trim();
     if (!nm || !Save.d.sound || !this.tts) return;
-    const c = Snd.ctx, wait = c ? Math.max(0, this.endAt - c.currentTime) : 0;
     clearTimeout(this.nameT);
-    this.nameT = setTimeout(() => speakText((prefix || '') + nm + (suffix || '!'), false), wait * 1000 + 120);
+    const go = () => {
+      if (this.pend) { this.nameT = setTimeout(go, 100); return; } // a fala anterior ainda está baixando
+      const c = Snd.ctx, wait = c ? Math.max(0, this.endAt - c.currentTime) : 0;
+      this.nameT = setTimeout(() => speakText((prefix || '') + nm + (suffix || '!'), false), wait * 1000 + 120);
+    };
+    go();
   },
   stop() {
+    this.gen++; this.pend = 0; this.chain = Promise.resolve();
     clearTimeout(this.nameT);
     for (const s of this.srcs) { try { s.stop(); } catch (e) {} }
     this.srcs = []; this.endAt = 0;

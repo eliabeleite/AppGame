@@ -364,19 +364,37 @@ const Snd = {
   setOn(on) { Save.d.sound = on; Save.save(); if (this.out) this.out.gain.setTargetAtTime(on ? .8 : 0, this.ctx.currentTime, .05); if (!on) Voice.stop(); },
 };
 const Voice = {
-  bufs: {}, loading: false, srcs: [], endAt: 0, v: null,
+  bufs: {}, req: {}, loading: false, srcs: [], endAt: 0, v: null, gen: 0, pend: 0, chain: Promise.resolve(),
+  // baixa (uma vez) e decodifica a fala gravada; null se não existir ou falhar
+  get(k) {
+    if (this.bufs[k]) return Promise.resolve(this.bufs[k]);
+    if (!Snd.ctx) return Promise.resolve(null);
+    if (!this.req[k]) this.req[k] = fetch('audio/' + k + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+      .then(b => new Promise((ok, no) => Snd.ctx.decodeAudioData(b, ok, no))).then(b => (this.bufs[k] = b))
+      .catch(() => { delete this.req[k]; return null; });
+    return this.req[k];
+  },
+  // pré-carrega tudo em segundo plano; a fala pedida na hora tem prioridade (get direto em say)
   load() {
     if (this.loading || !Snd.ctx) return; this.loading = true;
     const keys = Object.keys(LINES); let i = 0;
-    const next = () => { if (i >= keys.length) return; const k = keys[i++];
-      fetch('audio/' + k + '.mp3').then(r => r.ok ? r.arrayBuffer() : Promise.reject()).then(b => new Promise((ok, no) => Snd.ctx.decodeAudioData(b, ok, no))).then(b => { this.bufs[k] = b; }).catch(() => {}).finally(next); };
-    for (let n = 0; n < 6; n++) next();
+    const next = () => { if (i >= keys.length) return; this.get(keys[i++]).finally(next); };
+    for (let n = 0; n < 4; n++) next();
   },
+  // toca a voz gravada da Fish; se ainda não chegou, espera até 3 s antes de usar a voz do aparelho
   say(k, queue) {
     if (!Save.d.sound) return;
-    const c = Snd.ctx, buf = this.bufs[k];
-    if (!c || !buf) { this.tts(LINES[k] || k, queue); return; }
     if (!queue) this.stop();
+    if (this.bufs[k] && !this.pend) { this.play(this.bufs[k], queue); return; }
+    const gen = this.gen; this.pend++;
+    const late = new Promise(r => setTimeout(() => r(null), 3000));
+    this.chain = this.chain.then(() => Promise.race([this.get(k), late])).then(buf => {
+      if (gen !== this.gen) return;
+      if (buf) this.play(buf, true); else this.tts(LINES[k] || k, true);
+    }).finally(() => { if (gen === this.gen) this.pend--; });
+  },
+  play(buf, queue) {
+    const c = Snd.ctx; if (!c) return;
     const now = c.currentTime, at = queue ? Math.max(now, this.endAt) : now;
     const s = c.createBufferSource(); s.buffer = buf; s.connect(Snd.out); s.start(at);
     this.endAt = at + buf.duration; this.srcs.push(s); s.onended = () => { this.srcs = this.srcs.filter(x => x !== s); };
@@ -392,9 +410,9 @@ const Voice = {
       setTimeout(() => { const u = new SpeechSynthesisUtterance(t); u.lang = 'pt-BR'; if (this.v) u.voice = this.v; u.rate = 1; u.pitch = 1.1; speechSynthesis.speak(u); }, wait * 1000);
     } catch (e) {}
   },
-  stop() { for (const s of this.srcs) { try { s.stop(); } catch (e) {} } this.srcs = []; this.endAt = 0; try { speechSynthesis.cancel(); } catch (e) {} },
-  // a narradora ainda está falando? (áudio gravado ou voz do aparelho)
-  busy() { const c = Snd.ctx; if (c && this.endAt - c.currentTime > .05) return true; try { return 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending); } catch (e) { return false; } },
+  stop() { this.gen++; this.pend = 0; this.chain = Promise.resolve(); for (const s of this.srcs) { try { s.stop(); } catch (e) {} } this.srcs = []; this.endAt = 0; try { speechSynthesis.cancel(); } catch (e) {} },
+  // a narradora ainda está falando ou esperando a fala baixar? (áudio gravado ou voz do aparelho)
+  busy() { const c = Snd.ctx; if (this.pend > 0) return true; if (c && this.endAt - c.currentTime > .05) return true; try { return 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending); } catch (e) { return false; } },
 };
 try { const pv = () => { const vs = speechSynthesis.getVoices().filter(v => /^pt/i.test(v.lang)); Voice.v = vs.find(v => /pt[-_]BR/i.test(v.lang) && /francisca|luciana|female|google|natural/i.test(v.name)) || vs.find(v => /pt[-_]BR/i.test(v.lang)) || vs[0] || null; }; pv(); speechSynthesis.onvoiceschanged = pv; } catch (e) {}
 document.addEventListener('visibilitychange', () => { if (Snd.ctx) document.hidden ? Snd.ctx.suspend() : Snd.ctx.resume(); });
