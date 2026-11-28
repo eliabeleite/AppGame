@@ -796,7 +796,10 @@ async function load() {
   return (mods = { THREE, RoomEnvironment: env.RoomEnvironment, M });
 }
 // Modelos esculpidos no Tripo (GLB com compressão meshopt). Se falhar, usa o modelo montado em modelos.js.
-const GLB = { tralalero: { url: './modelos/tralalero.glb', rotY: -Math.PI / 2, yaw: -.85 } };
+const GLB = {
+  tralalero: { url: './modelos/tralalero.glb', rotY: -Math.PI / 2, yaw: -.85 },
+  tung: { url: './modelos/tung.glb', rotY: -Math.PI / 2 },
+};
 const glbCache = {};
 async function loadGLB(THREE, id) {
   const g = GLB[id]; if (!g) return null;
