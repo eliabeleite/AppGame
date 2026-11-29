@@ -4,7 +4,8 @@
 // Uso: npm run test:jogo            (opcional: node tests/jogar-sozinho.cjs 30 8,17  -> 30 tiros nas fases 8 e 17)
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http');
 const ROOT = path.resolve(__dirname, '..'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'lancapenas-'));
-let html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+// LP_PAGE=frango-assado/index.html testa a versão adulta com o mesmo robô
+let html = fs.readFileSync(path.join(ROOT, process.env.LP_PAGE || 'index.html'), 'utf8');
 const inject = (a, b) => { if (!html.includes(a)) throw new Error('ponto de injeção não encontrado: ' + a.slice(0, 40)); html = html.replace(a, b); };
 inject("  const dt = Math.min(.05, raw / 1000); last = now;", "  const dt = Math.min(.05, raw / 1000) * (window.__speed || 1); last = now;");
 inject("function drawPreview() {", "window.__st = () => ({ phase, screen, li, launch: LP(), spears: spears.map(s => [s.x, s.y, s.done, s.len]), left: targetsLeft(), spearsLeft, used, T, chickens: chickens.map(c => [c.px, c.py, c.hit, c.hp]) });\nfunction drawPreview() {");
@@ -19,7 +20,7 @@ const SHOTS = +process.argv[2] || 16, ONLY = process.argv[3] ? process.argv[3].s
 (async()=>{const b=await chromium.launch();const ctx=await b.newContext({...devices['iPhone 13']});const p=await ctx.newPage();
 const errs=[];p.on('pageerror',e=>errs.push(e.message));
 await p.goto('http://localhost:8768/index.html');await p.waitForTimeout(400);
-await p.evaluate(()=>localStorage.setItem('lancapenas.v3',JSON.stringify({stars:Object.fromEntries([...Array(24).keys()].map(i=>[i,2])),best:{},music:false,sound:false,kid:'Ana'})));
+await p.evaluate((WP)=>{const v=JSON.stringify({stars:Object.fromEntries([...Array(24).keys()].map(i=>[i,2])),best:{},music:false,sound:false,kid:'Ana',weapon:WP});localStorage.setItem('lancapenas.v3',v);localStorage.setItem('frangoassado.v1',v);},process.env.LP_WEAPON||'lanca');
 await p.reload();await p.waitForTimeout(500);await p.evaluate(()=>{window.__speed=4});
 await p.click('#bPlay',{force:true});await p.waitForTimeout(300);
 const issues=[];let rnd=1234567;const R=()=>(rnd=(rnd*1103515245+12345)%2147483648)/2147483648;
@@ -33,7 +34,7 @@ for(let L=1;L<=24;L++){ if(ONLY&&!ONLY.includes(L))continue;
   for(let k=0;k<SHOTS;k++){
     const st=await p.evaluate(()=>window.__st());
     const resVis=await p.evaluate(()=>!document.getElementById('result').hidden);
-    if(resVis||st.phase==='done'){ if(resVis){const t=await p.textContent('#resTitle'); if(/Quase/.test(t))fails++; else wins++;} await p.waitForTimeout(150); await p.evaluate(()=>{document.getElementById('result').hidden=true;document.getElementById('bResRetry').click()}); await p.waitForTimeout(250); continue; }
+    if(resVis||st.phase==='done'){ if(resVis){const t=await p.textContent('#resTitle'); if(/Quase|cru/.test(t))fails++; else wins++;} await p.waitForTimeout(150); await p.evaluate(()=>{document.getElementById('result').hidden=true;document.getElementById('bResRetry').click()}); await p.waitForTimeout(250); continue; }
     if(st.phase!=='aim'){await p.waitForTimeout(100);continue;}
     const lp=st.launch; if(!isFinite(lp.x)||!isFinite(lp.y)||lp.x<10||lp.x>390||lp.y<10||lp.y>670) issues.push(`fase ${L}: lançador fora/NaN ${JSON.stringify(lp)}`);
     // mira: metade das vezes numa galinha viva, metade aleatória
